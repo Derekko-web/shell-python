@@ -8,8 +8,9 @@ def main():
         if command == "exit":
             break
         if "echo " in command:
-            print(command[len("echo"):])
-        print(f'{command}: command not found')
+            print(command[len("echo "):])
+        else:
+            print(f'{command}: command not found')
 
 
 if __name__ == "__main__":
