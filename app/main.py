@@ -8,9 +8,9 @@ def main():
         command = input()
         if command.split()[0] == "type":
             if command.split()[1] in builtins:
-                print(f'{command} is a shell builtin')
+                print(f'{command.split()[1]} is a shell builtin')
             else:
-                print(f'{command}: not found')
+                print(f'{command.split()[1]}: not found')
         if command == "exit":
             break
         if command.split()[0] == "echo":
