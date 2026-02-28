@@ -11,9 +11,9 @@ def main():
                 print(f'{command.split()[1]} is a shell builtin')
             else:
                 print(f'{command.split()[1]}: not found')
-        if command == "exit":
+        elif command == "exit":
             break
-        if command.split()[0] == "echo":
+        elif command.split()[0] == "echo":
             print(command[len("echo "):])
         else:
             print(f'{command}: command not found')
