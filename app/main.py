@@ -16,7 +16,7 @@ def completer(text, state):
 
     if begidx == 0:
         # Command completion: builtins + PATH executables
-        matches = [b + " " for b in sorted(builtins) if b.startswith(text)]
+        raw_matches = set(b for b in builtins if b.startswith(text))
         for directory in os.environ.get("PATH", "").split(os.pathsep):
             if os.path.isdir(directory):
                 try:
@@ -24,14 +24,17 @@ def completer(text, state):
                         if name.startswith(text):
                             candidate = os.path.join(directory, name)
                             if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
-                                entry = name + " "
-                                if entry not in matches:
-                                    matches.append(entry)
+                                raw_matches.add(name)
                 except OSError:
                     pass
+        sorted_names = sorted(list(raw_matches))
+        if len(sorted_names) == 1:
+            matches = [sorted_names[0] + " "]
+        else:
+            matches = sorted_names
     else:
         # Filename completion
-        matches = []
+        raw_names = []
         if '/' in text:
             dir_path, prefix = text.rsplit('/', 1)
             search_dir = dir_path if dir_path else '/'
@@ -44,13 +47,26 @@ def completer(text, state):
         try:
             for name in os.listdir(search_dir):
                 if name.startswith(prefix):
-                    full_path = os.path.join(search_dir, name)
-                    if os.path.isdir(full_path):
-                        matches.append(prepend + name + "/")
-                    else:
-                        matches.append(prepend + name + " ")
+                    raw_names.append(name)
         except OSError:
             pass
+
+        raw_names.sort()
+        matches = []
+        for name in raw_names:
+            full_path = os.path.join(search_dir, name)
+            is_dir = os.path.isdir(full_path)
+            
+            if len(raw_names) == 1:
+                if is_dir:
+                    matches.append(prepend + name + "/")
+                else:
+                    matches.append(prepend + name + " ")
+            else:
+                if is_dir:
+                    matches.append(prepend + name + "/")
+                else:
+                    matches.append(prepend + name)
 
     matches.sort()
     if state < len(matches):
