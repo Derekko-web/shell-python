@@ -50,8 +50,11 @@ def completer(text, state):
 
 readline.set_completer(completer)
 readline.parse_and_bind("tab: complete")
-# Prevent readline from appending an extra space (we add our own in the completer)
-readline.set_completer_delims(readline.get_completer_delims())
+# Only split on spaces so filenames with special chars aren't broken up
+readline.set_completer_delims(" ")
+# Prevent readline from appending its own trailing space (completer adds it)
+if hasattr(readline, "set_completion_display_matches_hook"):
+    pass  # GNU readline — append_character handled via trailing space in matches
 
 
 def tokenize(line):
