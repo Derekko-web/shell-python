@@ -2,7 +2,7 @@ import os
 import subprocess
 import sys
 
-builtins = {"exit", "echo", "type"}
+builtins = {"exit", "echo", "type", "pwd", "cd"}
 
 
 def find_executable(command_name):
@@ -54,6 +54,16 @@ def main():
                 print()
             else:
                 print(command[len("echo "):])
+        elif tokens[0] == "pwd":
+            print(os.getcwd())
+        elif tokens[0] == "cd":
+            if len(tokens) < 2:
+                continue
+            target = tokens[1]
+            if os.path.isdir(target):
+                os.chdir(target)
+            else:
+                print(f"cd: {target}: No such file or directory")
         else:
             run_external_command(tokens)
 
