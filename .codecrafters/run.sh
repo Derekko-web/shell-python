@@ -8,4 +8,6 @@
 
 set -e # Exit on failure
 
+DIR="$( cd "$( dirname "$0" )" && pwd )"
+export PYTHONPATH="$DIR"
 exec uv run --quiet -m app.main "$@"
