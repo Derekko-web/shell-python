@@ -196,8 +196,30 @@ def run_builtin(tokens, out, err):
                     err.write(f"{command_name}: not found\n")
 
     elif cmd == "history":
-        for i in range(readline.get_current_history_length()):
-            out.write(f"    {i + 1}  {readline.get_history_item(i + 1)}\n")
+        if len(tokens) >= 3 and tokens[1] == "-r":
+            # Read history from file and append to current history
+            path = tokens[2]
+            try:
+                with open(path) as f:
+                    for line in f:
+                        line = line.rstrip('\n')
+                        if line:
+                            readline.add_history(line)
+            except FileNotFoundError:
+                err.write(f"history: {path}: No such file or directory\n")
+        else:
+            total = readline.get_current_history_length()
+            if len(tokens) >= 2:
+                try:
+                    n = int(tokens[1])
+                except ValueError:
+                    n = total
+            else:
+                n = total
+
+            start = max(1, total - n + 1)
+            for i in range(start, total + 1):
+                out.write(f"    {i}  {readline.get_history_item(i)}\n")
 
     out.flush()
     err.flush()
