@@ -30,15 +30,25 @@ def completer(text, state):
                 except OSError:
                     pass
     else:
-        # Filename completion in current directory
+        # Filename completion
         matches = []
+        if '/' in text:
+            dir_path, prefix = text.rsplit('/', 1)
+            search_dir = dir_path if dir_path else '/'
+            prepend = dir_path + '/'
+        else:
+            search_dir = '.'
+            prefix = text
+            prepend = ''
+
         try:
-            for name in os.listdir('.'):
-                if name.startswith(text):
-                    if os.path.isdir(name):
-                        matches.append(name + "/")
+            for name in os.listdir(search_dir):
+                if name.startswith(prefix):
+                    full_path = os.path.join(search_dir, name)
+                    if os.path.isdir(full_path):
+                        matches.append(prepend + name + "/")
                     else:
-                        matches.append(name + " ")
+                        matches.append(prepend + name + " ")
         except OSError:
             pass
 
