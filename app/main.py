@@ -5,6 +5,62 @@ import sys
 builtins = {"exit", "echo", "type", "pwd", "cd"}
 
 
+def tokenize(line):
+    """Parse a shell command line into tokens, handling single quotes,
+    double quotes, and backslash escaping outside of quotes."""
+    tokens = []
+    current = []
+    i = 0
+
+    while i < len(line):
+        ch = line[i]
+
+        if ch == '\\':
+            # Backslash outside quotes: next char is literal
+            if i + 1 < len(line):
+                current.append(line[i + 1])
+                i += 2
+            else:
+                current.append(ch)
+                i += 1
+
+        elif ch == "'":
+            # Single quote: everything until closing quote is literal
+            i += 1
+            while i < len(line) and line[i] != "'":
+                current.append(line[i])
+                i += 1
+            i += 1  # skip closing quote
+
+        elif ch == '"':
+            # Double quote: literal except backslash before \, $, ", newline
+            i += 1
+            while i < len(line) and line[i] != '"':
+                if line[i] == '\\' and i + 1 < len(line) and line[i + 1] in ('\\', '$', '"', '\n'):
+                    current.append(line[i + 1])
+                    i += 2
+                else:
+                    current.append(line[i])
+                    i += 1
+            i += 1  # skip closing quote
+
+        elif ch in (' ', '\t'):
+            # Whitespace outside quotes: delimiter
+            if current:
+                tokens.append(''.join(current))
+                current = []
+            i += 1
+
+        else:
+            current.append(ch)
+            i += 1
+
+    if current:
+        tokens.append(''.join(current))
+
+    return tokens
+
+
 def find_executable(command_name):
     for directory in os.environ.get("PATH", "").split(os.pathsep):
         candidate = os.path.join(directory or os.curdir, command_name)
@@ -17,7 +73,7 @@ def find_executable(command_name):
 def run_external_command(tokens):
     executable = find_executable(tokens[0])
     if executable is None:
-        print(f"{' '.join(tokens)}: command not found")
+        print(f"{tokens[0]}: command not found")
         return
 
     subprocess.run(tokens, executable=executable, check=False)
@@ -28,7 +84,7 @@ def main():
         sys.stdout.write("$ ")
         sys.stdout.flush()
         command = input()
-        tokens = command.split()
+        tokens = tokenize(command)
 
         if not tokens:
             continue
@@ -50,16 +106,15 @@ def main():
         elif tokens[0] == "exit":
             break
         elif tokens[0] == "echo":
-            if command == "echo":
-                print()
-            else:
-                print(command[len("echo "):])
+            print(" ".join(tokens[1:]))
         elif tokens[0] == "pwd":
             print(os.getcwd())
         elif tokens[0] == "cd":
             if len(tokens) < 2:
                 continue
             target = tokens[1]
+            if target == "~":
+                target = os.environ.get("HOME", "")
             if os.path.isdir(target):
                 os.chdir(target)
             else:
