@@ -5,24 +5,42 @@ import sys
 
 builtins = {"exit", "echo", "type", "pwd", "cd", "history"}
 
+# Tracks the history index up to which we've already saved,
+# so history -a and exit-append only write new entries.
+_history_last_saved = 0
+
 
 def completer(text, state):
-    """Tab completion for builtin commands and executables on PATH."""
-    matches = [b + " " for b in sorted(builtins) if b.startswith(text)]
+    """Tab completion: commands for the first word, filenames for arguments."""
+    begidx = readline.get_begidx()
 
-    # Also search executables on PATH
-    for directory in os.environ.get("PATH", "").split(os.pathsep):
-        if os.path.isdir(directory):
-            try:
-                for name in os.listdir(directory):
-                    if name.startswith(text):
-                        candidate = os.path.join(directory, name)
-                        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
-                            entry = name + " "
-                            if entry not in matches:
-                                matches.append(entry)
-            except OSError:
-                pass
+    if begidx == 0:
+        # Command completion: builtins + PATH executables
+        matches = [b + " " for b in sorted(builtins) if b.startswith(text)]
+        for directory in os.environ.get("PATH", "").split(os.pathsep):
+            if os.path.isdir(directory):
+                try:
+                    for name in os.listdir(directory):
+                        if name.startswith(text):
+                            candidate = os.path.join(directory, name)
+                            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                                entry = name + " "
+                                if entry not in matches:
+                                    matches.append(entry)
+                except OSError:
+                    pass
+    else:
+        # Filename completion in current directory
+        matches = []
+        try:
+            for name in os.listdir('.'):
+                if name.startswith(text):
+                    if os.path.isdir(name):
+                        matches.append(name + "/")
+                    else:
+                        matches.append(name + " ")
+        except OSError:
+            pass
 
     matches.sort()
     if state < len(matches):
@@ -32,6 +50,8 @@ def completer(text, state):
 
 readline.set_completer(completer)
 readline.parse_and_bind("tab: complete")
+# Prevent readline from appending an extra space (we add our own in the completer)
+readline.set_completer_delims(readline.get_completer_delims())
 
 
 def tokenize(line):
@@ -159,9 +179,24 @@ def find_executable(command_name):
     return None
 
 
+def _write_history_to_file(path, start, end):
+    """Write history entries [start, end] to file in write mode."""
+    with open(path, 'w') as f:
+        for i in range(start, end + 1):
+            f.write(readline.get_history_item(i) + '\n')
+
+
+def _append_history_to_file(path, start, end):
+    """Append history entries [start, end] to file."""
+    with open(path, 'a') as f:
+        for i in range(start, end + 1):
+            f.write(readline.get_history_item(i) + '\n')
+
+
 def run_builtin(tokens, out, err):
     """Execute a builtin command, writing output to out and errors to err.
     Returns True if 'exit' was requested."""
+    global _history_last_saved
     cmd = tokens[0]
 
     if cmd == "exit":
@@ -207,7 +242,23 @@ def run_builtin(tokens, out, err):
                             readline.add_history(line)
             except FileNotFoundError:
                 err.write(f"history: {path}: No such file or directory\n")
+
+        elif len(tokens) >= 3 and tokens[1] == "-w":
+            # Write all in-memory history to file (overwrite)
+            path = tokens[2]
+            total = readline.get_current_history_length()
+            _write_history_to_file(path, 1, total)
+
+        elif len(tokens) >= 3 and tokens[1] == "-a":
+            # Append only new entries (since last save) to file
+            path = tokens[2]
+            total = readline.get_current_history_length()
+            if _history_last_saved < total:
+                _append_history_to_file(path, _history_last_saved + 1, total)
+            _history_last_saved = total
+
         else:
+            # Display history (optionally limited to last n entries)
             total = readline.get_current_history_length()
             if len(tokens) >= 2:
                 try:
@@ -306,7 +357,6 @@ def execute_pipeline(segments):
 
             # Execute command
             if seg_tokens[0] in builtins:
-                # Reopen stdout/stderr as Python file objects after dup2
                 out = os.fdopen(1, 'w', closefd=False)
                 err = os.fdopen(2, 'w', closefd=False)
                 run_builtin(seg_tokens, out, err)
@@ -331,6 +381,14 @@ def execute_pipeline(segments):
 
 
 def main():
+    global _history_last_saved
+
+    # Load history from HISTFILE on startup
+    histfile = os.environ.get("HISTFILE")
+    if histfile and os.path.isfile(histfile):
+        readline.read_history_file(histfile)
+    _history_last_saved = readline.get_current_history_length()
+
     while True:
         command = input("$ ")
         raw_tokens = tokenize(command)
@@ -346,6 +404,12 @@ def main():
                 break
         else:
             execute_pipeline(segments)
+
+    # On exit, append new history entries to HISTFILE
+    if histfile:
+        total = readline.get_current_history_length()
+        if _history_last_saved < total:
+            _append_history_to_file(histfile, _history_last_saved + 1, total)
 
 
 if __name__ == "__main__":
