@@ -1,4 +1,5 @@
 import os
+import subprocess
 import sys
 
 builtins = {"exit", "echo", "type"}
@@ -11,6 +12,15 @@ def find_executable(command_name):
             return candidate
 
     return None
+
+
+def run_external_command(tokens):
+    executable = find_executable(tokens[0])
+    if executable is None:
+        print(f"{' '.join(tokens)}: command not found")
+        return
+
+    subprocess.run(tokens, executable=executable, check=False)
 
 
 def main():
@@ -45,7 +55,7 @@ def main():
             else:
                 print(command[len("echo "):])
         else:
-            print(f"{command}: command not found")
+            run_external_command(tokens)
 
 
 if __name__ == "__main__":
