@@ -1,8 +1,34 @@
 import os
+import readline
 import subprocess
 import sys
 
 builtins = {"exit", "echo", "type", "pwd", "cd"}
+
+
+def completer(text, state):
+    """Tab completion for builtin commands and executables on PATH."""
+    matches = [b + " " for b in sorted(builtins) if b.startswith(text)]
+
+    # Also search executables on PATH
+    for directory in os.environ.get("PATH", "").split(os.pathsep):
+        if os.path.isdir(directory):
+            for name in os.listdir(directory):
+                if name.startswith(text):
+                    candidate = os.path.join(directory, name)
+                    if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                        entry = name + " "
+                        if entry not in matches:
+                            matches.append(entry)
+
+    matches.sort()
+    if state < len(matches):
+        return matches[state]
+    return None
+
+
+readline.set_completer(completer)
+readline.parse_and_bind("tab: complete")
 
 
 def tokenize(line):
@@ -45,10 +71,10 @@ def tokenize(line):
             i += 1  # skip closing quote
 
         elif ch == '>':
-            # Redirect operator — check for fd prefix "1"
+            # Redirect operator — check for fd prefix "1" or "2"
             prefix = ""
-            if current and ''.join(current) == "1":
-                prefix = "1"
+            if current and ''.join(current) in ("1", "2"):
+                prefix = ''.join(current)
                 current = []
             elif current:
                 tokens.append(''.join(current))
@@ -79,25 +105,33 @@ def tokenize(line):
 
 
 def extract_redirects(tokens):
-    """Extract stdout redirection from tokens.
-    Returns (cmd_tokens, stdout_file, stdout_mode)."""
-    redirect_ops = {'>', '>>', '1>', '1>>'}
+    """Extract stdout and stderr redirection from tokens.
+    Returns (cmd_tokens, stdout_target, stdout_mode, stderr_target, stderr_mode)."""
+    stdout_ops = {'>', '>>', '1>', '1>>'}
+    stderr_ops = {'2>', '2>>'}
     cmd_tokens = []
     stdout_target = None
     stdout_mode = 'w'
+    stderr_target = None
+    stderr_mode = 'w'
 
     i = 0
     while i < len(tokens):
-        if tokens[i] in redirect_ops and i + 1 < len(tokens):
+        if tokens[i] in stdout_ops and i + 1 < len(tokens):
             op = tokens[i]
             stdout_target = tokens[i + 1]
             stdout_mode = 'a' if '>>' in op else 'w'
+            i += 2
+        elif tokens[i] in stderr_ops and i + 1 < len(tokens):
+            op = tokens[i]
+            stderr_target = tokens[i + 1]
+            stderr_mode = 'a' if '>>' in op else 'w'
             i += 2
         else:
             cmd_tokens.append(tokens[i])
             i += 1
 
-    return cmd_tokens, stdout_target, stdout_mode
+    return cmd_tokens, stdout_target, stdout_mode, stderr_target, stderr_mode
 
 
 def find_executable(command_name):
@@ -109,36 +143,39 @@ def find_executable(command_name):
     return None
 
 
-def run_external_command(tokens, stdout_file):
+def run_external_command(tokens, stdout_file, stderr_file):
     executable = find_executable(tokens[0])
     if executable is None:
         print(f"{tokens[0]}: command not found")
         return
 
-    subprocess.run(tokens, executable=executable, stdout=stdout_file, check=False)
+    subprocess.run(tokens, executable=executable, stdout=stdout_file,
+                   stderr=stderr_file, check=False)
 
 
 def main():
     while True:
-        sys.stdout.write("$ ")
-        sys.stdout.flush()
-        command = input()
+        command = input("$ ")
         tokens = tokenize(command)
 
         if not tokens:
             continue
 
-        # Extract any output redirection
-        tokens, stdout_target, stdout_mode = extract_redirects(tokens)
+        # Extract any output/error redirection
+        tokens, stdout_target, stdout_mode, stderr_target, stderr_mode = extract_redirects(tokens)
 
         if not tokens:
             continue
 
         stdout_file = None
+        stderr_file = None
         if stdout_target:
             stdout_file = open(stdout_target, stdout_mode)
+        if stderr_target:
+            stderr_file = open(stderr_target, stderr_mode)
 
         out = stdout_file or sys.stdout
+        err = stderr_file or sys.stderr
 
         try:
             if tokens[0] == "type":
@@ -154,7 +191,7 @@ def main():
                 if executable is not None:
                     print(f"{command_name} is {executable}", file=out)
                 else:
-                    print(f"{command_name}: not found", file=out)
+                    print(f"{command_name}: not found", file=err)
             elif tokens[0] == "exit":
                 break
             elif tokens[0] == "echo":
@@ -170,12 +207,14 @@ def main():
                 if os.path.isdir(target):
                     os.chdir(target)
                 else:
-                    print(f"cd: {target}: No such file or directory")
+                    print(f"cd: {target}: No such file or directory", file=err)
             else:
-                run_external_command(tokens, stdout_file)
+                run_external_command(tokens, stdout_file, stderr_file)
         finally:
             if stdout_file:
                 stdout_file.close()
+            if stderr_file:
+                stderr_file.close()
 
 
 if __name__ == "__main__":
